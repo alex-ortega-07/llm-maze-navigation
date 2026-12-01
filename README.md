@@ -124,8 +124,41 @@ python src/run.py --agent right-hand --width 10 --height 6 --seed 123
 python src/run.py --agent left-hand --width 10 --height 6 --seed 123
 ```
 
+## Running experiments
+`src/experiment.py` runs several agents on the **same set of mazes** (seeds `first-seed`, `first-seed + 1`, …) and saves one row per episode to a CSV file in the `results/` folder (ignored by git). `maze.exe` runs with `--fast`, so each episode takes a fraction of a second.
+
+```bash
+python src/experiment.py --episodes 100 --width 10 --height 6 --max-steps 1000
+```
+
+While it runs it prints one line per episode, and at the end a summary per agent:
+
+```
+agent        episodes   success  mean steps   min   max  errors
+random            100       86%       305.1     1   964       0
+right-hand        100      100%        49.4     1   117       0
+left-hand         100      100%        54.0     1   115       0
+```
+
+`mean steps`, `min` and `max` only count the episodes where the agent reached the exit.
+
+| Option | Description |
+| --- | --- |
+| `--agents <names>` | Agents to compare, separated by spaces (default: all) |
+| `--episodes <n>` | Number of mazes per agent (default 10) |
+| `--first-seed <n>` | Seed of the first maze (default 0) |
+| `-w`, `--width <n>` / `--height <n>` | Maze size (default 20 × 10) |
+| `--max-steps <n>` | Stop each episode after this many actions (default 500) |
+| `--output <name>` | Name of the CSV file (default `experiment_<date>_<time>.csv`). It is always written inside the project's `results/` folder, which is created if needed; `.csv` is added if missing |
+| `--watch` | Show the animation instead of running with `--fast` (much slower) |
+| `--exe <path>` | Path to the maze executable (default `maze.exe`) |
+
+CSV columns: `agent`, `seed`, `width`, `height`, `max_steps`, `reached_exit`, `steps`, `duration_s`, `error`. Rows are written as the experiment runs, so the results are kept if it is interrupted. If an episode fails (for example, `maze.exe` cannot start), the error is written in the `error` column and the experiment continues.
+
+The wall followers are deterministic, so the same command always gives the same results for them. `RandomAgent` is not seeded yet, so its results change between runs.
+
 ### Writing a new agent
-Create a module in `src/agents/` with a subclass of `Agent` (from `src/agents/agent.py`) that implements `act`, and add it to the `AGENTS` dictionary in `src/run.py` so it can be chosen with `--agent`:
+Create a module in `src/agents/` with a subclass of `Agent` (from `src/agents/agent.py`) that implements `act`, and add it to the `AGENTS` dictionary in `src/agents/__init__.py` so it can be chosen with `--agent` (in `run.py`) and `--agents` (in `experiment.py`):
 
 ```python
 from agents.agent import Action, Agent, Observation
@@ -144,8 +177,11 @@ class MyAgent(Agent):
 │   ├── Cell.hpp/.cpp       # A maze cell and its walls
 │   ├── StdinReader.hpp/.cpp# Reads stdin in a background thread (agent mode)
 │   ├── supervisor.py       # Connects maze.exe with an agent
-│   ├── run.py              # Entry point to run an episode
+│   ├── run.py              # Entry point to run one episode
+│   ├── experiment.py       # Runs several agents on the same mazes and saves a CSV
+│   ├── cli.py              # Command-line helpers shared by run.py and experiment.py
 │   └── agents/
+│       ├── __init__.py     # AGENTS: the agents that can be chosen by name
 │       ├── agent.py        # Abstract Agent, Action and Observation
 │       ├── random_agent.py # RandomAgent
 │       └── wall_follower_agent.py # WallFollowerAgent (right-hand / left-hand rule)
