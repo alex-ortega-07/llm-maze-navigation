@@ -5,15 +5,17 @@ so all agents are compared on exactly the same mazes.
 
 Usage:
     python src/experiment.py --episodes 100 --width 10 --height 6
-    python src/experiment.py --agents right-hand left-hand --episodes 20 --output results/walls.csv
+    python src/experiment.py --agents right-hand left-hand --episodes 20 --output walls.csv
+
+Results are always written inside the project's results/ folder (created if needed).
 """
 
 import argparse
 import csv
-import os
 import time
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 
 from agents import AGENTS, create_agent
 from cli import MAX_SEED, build_maze_args, seed_type
@@ -24,6 +26,30 @@ DEFAULT_WIDTH = 20
 DEFAULT_HEIGHT = 10
 
 CSV_COLUMNS = ["agent", "seed", "width", "height", "max_steps", "reached_exit", "steps", "duration_s", "error"]
+
+# <project root>/results, wherever the script is run from (this file is in <project root>/src)
+RESULTS_DIR = Path(__file__).resolve().parent.parent / "results"
+
+
+def results_path(name: str | None) -> Path:
+    """Returns where to write the CSV: always inside RESULTS_DIR.
+
+    `name` is a file name (or a path relative to results/, e.g. "walls/run1.csv"). ".csv" is added if missing.
+    Without a name, a new one is made from the current date and time.
+    """
+    if name is None:
+        name = f"experiment_{datetime.now():%Y%m%d_%H%M%S}.csv"
+
+    relative = Path(name)
+    if relative.is_absolute() or ".." in relative.parts:
+        raise ValueError(f"--output must be a file name inside results/, got '{name}'")
+
+    if relative.suffix == "":
+        relative = relative.with_suffix(".csv")
+
+    path = RESULTS_DIR / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 @dataclass
@@ -87,7 +113,7 @@ def main() -> None:
     parser.add_argument("--max-steps", type=int, default=500, help="stop each episode after this many actions (default: 500)")
     parser.add_argument("--watch", action="store_true", help="show the animation (much slower); by default maze.exe runs with --fast")
     parser.add_argument("--exe", default="maze.exe", help="path to the maze executable")
-    parser.add_argument("--output", help="CSV file to write (default: results/experiment_<date>_<time>.csv)")
+    parser.add_argument("--output", help="name of the CSV file, always written inside results/ (default: experiment_<date>_<time>.csv)")
     args = parser.parse_args()
 
     if args.episodes < 1:
@@ -95,8 +121,10 @@ def main() -> None:
     if args.first_seed + args.episodes - 1 > MAX_SEED:
         parser.error(f"the last seed would be greater than {MAX_SEED}")
 
-    output = args.output or os.path.join("results", f"experiment_{datetime.now():%Y%m%d_%H%M%S}.csv")
-    os.makedirs(os.path.dirname(output) or ".", exist_ok=True)
+    try:
+        output = results_path(args.output)
+    except ValueError as error:
+        parser.error(str(error))
 
     seeds = range(args.first_seed, args.first_seed + args.episodes)
     total = len(seeds) * len(args.agents)
