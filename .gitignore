@@ -3,3 +3,6 @@ build/
 maze.exe
 
 __pycache__/
+
+# Experiment results (CSV files written by src/experiment.py)
+results/
