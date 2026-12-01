@@ -9,32 +9,9 @@ Usage:
 
 import argparse
 
-from agents.agent import Agent
-from agents.random_agent import RandomAgent
-from agents.wall_follower_agent import WallFollowerAgent
+from agents import AGENTS, create_agent
+from cli import build_maze_args, seed_type
 from supervisor import MazeConnection, Supervisor
-
-# Agents that can be chosen with --agent
-AGENTS = {
-    "random": lambda: RandomAgent(),
-    "right-hand": lambda: WallFollowerAgent("right"),
-    "left-hand": lambda: WallFollowerAgent("left"),
-}
-
-MAX_SEED = 2**32 - 1  # maze.exe stores the seed in an unsigned int
-
-
-def seed_type(text: str) -> int:
-    """argparse type: an integer between 0 and MAX_SEED, checked here so errors appear before maze.exe starts."""
-    try:
-        value = int(text)
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"'{text}' is not an integer")
-
-    if not 0 <= value <= MAX_SEED:
-        raise argparse.ArgumentTypeError(f"must be between 0 and {MAX_SEED}")
-
-    return value
 
 
 def main() -> None:
@@ -48,18 +25,8 @@ def main() -> None:
     parser.add_argument("--fast", action="store_true", help="generate the maze instantly and do not limit the agent to one step per frame")
     args = parser.parse_args()
 
-    maze_args = []
-    if args.width is not None:
-        maze_args += ["--width", str(args.width)]
-    if args.height is not None:
-        maze_args += ["--height", str(args.height)]
-    if args.seed is not None:
-        maze_args += ["--seed", str(args.seed)]
-    if args.fast:
-        maze_args.append("--fast")
-
-    connection = MazeConnection(args.exe, maze_args)
-    agent: Agent = AGENTS[args.agent]()
+    connection = MazeConnection(args.exe, build_maze_args(args.width, args.height, args.seed, args.fast))
+    agent = create_agent(args.agent)
 
     try:
         result = Supervisor(connection, agent, args.max_steps).run_episode()
