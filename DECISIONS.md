@@ -161,3 +161,92 @@ To add a decision, append a new entry at the end with the next number, following
 
 **Open questions:**
 - Whether the agent may see the whole maze, and whether `exit` and `grid_size` are revealed.
+
+## 12. Abstract `Agent` interface
+**Date:** 2026-11-16 · **Commit:** `26d8e37`
+
+**Decision:** Every agent is a subclass of the abstract class `Agent` (`src/agents/agent.py`), with:
+- `act(obs) -> Action` (abstract): the only method a subclass must implement.
+- `reset()`: called by the supervisor at the start of each episode; does nothing by default.
+- `update(obs, action, next_obs, done)`: called after each action is applied; does nothing by default.
+
+Moves are an `Action` enum (`UP`, `DOWN`, `LEFT`, `RIGHT`) whose values are the strings `"up"`, `"down"`, `"left"`, `"right"`, and observations are an `Observation` `TypedDict` (`position`, `valid_actions`, `step`, and optionally `exit` and `grid_size`).
+
+**Why:**
+- **One interface for every agent** (random, rule-based, LLM…), so the supervisor and the experiments work with any of them without changes.
+- **`Action` as an enum** closes the set of possible moves: a typo or an invented move fails immediately instead of passing silently. Because it inherits from `str`, `Action.UP == "up"` and it can be sent as JSON directly.
+- **`Observation` as a `TypedDict`** documents which fields the agent receives, and editors and type checkers can catch mistakes. At runtime it is still a plain `dict`, so the JSON received from the environment needs almost no conversion.
+- **`update` receives the whole transition** (`obs`, `action`, `next_obs`, `done`): what the agent saw, what it did and what happened. Agents that learn or keep a memory (e.g. the history for an LLM) get everything in one call, and it is the only place where the agent sees the final observation that reached the exit.
+
+**Alternatives considered:** Plain strings and dicts (no documentation of the fields, no early errors); a `dataclass` or `pydantic` model for the observation (runtime validation, but conversion to and from JSON). These can be revisited if the observation grows.
+
+## 13. Code organization of the Python side
+**Date:** 2026-11-19 · **Updated:** 2026-11-30 · **Commits:** `49ec30e`, `ecac9c2`, `478b70d`, `3eb9676`, `349036c`
+
+**Decision:**
+- **`src/agents/`** is a package with the base class (`agent.py`) and **one module per agent** (`random_agent.py`, `wall_follower_agent.py`…). Module names are lowercase with underscores and class names in CamelCase, following [PEP 8](https://peps.python.org/pep-0008/).
+- **The agents that can be chosen by name** are registered in a single `AGENTS` dictionary in `src/agents/__init__.py`.
+- **`src/supervisor.py`** only contains the connection with `maze.exe` and the episode loop. It does not know which agents exist or how the program is launched.
+- **Entry points are separate scripts**: `src/run.py` (one episode) and `src/experiment.py` (many episodes). Command-line helpers they share (`seed_type`, `build_maze_args`) live in `src/cli.py`.
+
+**Why:**
+- Adding an agent means creating one file and adding one line to `AGENTS`; the supervisor and the scripts do not change.
+- Each agent's dependencies stay in its own module: a future LLM agent can import its API library without forcing it on everything that imports `Agent`.
+- Keeping the supervisor free of configuration and command-line code makes it reusable from tests and from different scripts.
+
+## 14. Wall-follower agents as a baseline and as a check for cycles
+**Date:** 2026-11-24 · **Commits:** `a9ec47a`, `6ff284e`
+
+**Decision:** Add `WallFollowerAgent`, which follows one wall of the maze. Relative to the direction it is facing, it tries in order: turn to its preferred side, go straight, turn to the other side, go back. It comes in two versions: `right-hand` and `left-hand`. Agents are chosen in `run.py` with `--agent`.
+
+**Why:**
+- **It verifies that the mazes have no cycles.** In a "perfect" maze (no cycles, as produced by Prim's algorithm) every wall is connected to the outer wall, so following one always reaches the exit, in at most 2 × (cells − 1) steps. If a wall follower ever got stuck until the step limit, the maze would have a cycle. In every test it reached the exit within that bound.
+- **It is a deterministic, non-trivial baseline** to compare other agents against, in addition to `RandomAgent`.
+
+**Details:** At the start the agent does not know which way it is facing, so it takes the first open direction as its initial heading.
+
+## 15. Reproducible mazes with `--seed`
+**Date:** 2026-11-26 · **Commits:** `ddbd2b5`, `4df1c5f`
+
+**Decision:** `maze.exe` accepts `--seed <n>` (0–4294967295), and `run.py` passes it through. The same seed and size always produce the same maze, entrance and exit. Without `--seed` the current time is used, and in both cases the seed is printed to stderr (`Seed: <n>`).
+
+**Why:** To compare agents fairly they must play exactly the same mazes, and any interesting maze must be reproducible later. Printing the seed even when it is not given means no maze is lost.
+
+**Details:**
+- Every random decision of the maze (Prim's starting cell, each frontier cell picked, entrance and exit) comes from `rand()` after `srand(seed)`, always in the same order, so the result does not depend on timing.
+- The seed is validated on both sides (`parse_seed` in C++ and `seed_type` in Python), and negative numbers are rejected explicitly because `strtoul` would wrap them around.
+
+**Known limitations:**
+- `rand()` is implemented differently on Windows and Linux, so the same seed can give different mazes on each. Replacing it with `std::mt19937` would make mazes identical across platforms (but would change all current mazes).
+- Only the maze is fixed: `RandomAgent` is not seeded yet, so its results still vary between runs.
+- Adding or reordering a `rand()` call in the generation changes the maze of every seed, so results should be recorded together with the commit.
+
+## 16. Fast mode (`--fast`)
+**Date:** 2026-11-27 · **Commits:** `ffbc46c`, `cd0c747`, `7a4fad0`
+
+**Decision:** `maze.exe --fast` (and `run.py --fast`) generates the whole maze before showing it instead of animating it, and in agent mode replies to each action as soon as it arrives instead of once per frame. The window is still shown, redrawn at most 60 times per second.
+
+**Why:** In normal mode an episode is limited by the 60 FPS loop: the generation draws one cell per frame and the agent can take at most one step per frame. A 20 × 10 maze with 174 steps took 6.3 s; with `--fast` it takes about 0.2 s (11–65 times faster in the tests), which makes experiments with hundreds of episodes practical.
+
+**Details:**
+- **The same seed gives the same maze with and without `--fast`.** One step of the algorithm was moved into `generation_step`, which the normal mode calls once per frame and `--fast` calls in a loop, making the same `rand()` calls in the same order. This was checked by comparing whole trajectories in both modes.
+- **No busy waiting:** between actions the loop sleeps on `StdinReader::wait_for_line` (a condition variable) until a line arrives or it is time to redraw, so the CPU stays almost idle while waiting for the agent.
+
+**Alternatives considered:** A mode without a window (`--headless`), useful to run experiments on a server. It was left for later because it requires not initializing SDL's video.
+
+## 17. Experiments: same mazes for every agent, one CSV row per episode
+**Date:** 2026-11-30 · **Commits:** `41ee29e`, `47b7f2d`, `b8049a2`
+
+**Decision:** `src/experiment.py` runs several agents on the mazes generated by the seeds `first-seed`, `first-seed + 1`, … and writes one CSV row per episode (`agent`, `seed`, `width`, `height`, `max_steps`, `reached_exit`, `steps`, `duration_s`, `error`), followed by a summary per agent.
+
+**Why:**
+- **The same seeds for every agent** make the comparison fair: differences come from the agents, not from easier or harder mazes.
+- **One row per episode (raw data)** instead of only averages, so the results can be analysed later in any way (other statistics, plots…).
+
+**Details:**
+- `maze.exe` runs with `--fast` by default; `--watch` shows the animation.
+- Each episode uses a new `maze.exe` process and a new agent, so episodes are independent.
+- Rows are written and flushed as soon as each episode ends, so the results are kept if the experiment is interrupted.
+- If an episode fails (e.g. `maze.exe` cannot start), the error is written in the `error` column and the experiment continues.
+- Step statistics in the summary only count the episodes where the agent reached the exit, because failed ones only reflect the step limit.
+- **Results always go to the project's `results/` folder** (created if needed and ignored by git), wherever the script is run from. `--output` is only a file name inside it, and paths that would leave the folder are rejected.
