@@ -72,7 +72,8 @@ def run_one(agent_name: str, seed: int, args: argparse.Namespace) -> EpisodeRow:
 
     try:
         connection = MazeConnection(args.exe, build_maze_args(args.width, args.height, seed, fast=not args.watch))
-        result = Supervisor(connection, create_agent(agent_name), args.max_steps).run_episode()
+        # The maze seed is also the agent's seed, so agents with random choices repeat exactly too
+        result = Supervisor(connection, create_agent(agent_name, seed), args.max_steps).run_episode()
         return EpisodeRow(agent_name, seed, args.width, args.height, args.max_steps,
                           result.reached_exit, result.steps, time.perf_counter() - start)
 

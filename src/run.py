@@ -21,12 +21,12 @@ def main() -> None:
     parser.add_argument("-w", "--width", type=int, help="number of columns")
     parser.add_argument("--height", type=int, help="number of rows")
     parser.add_argument("--max-steps", type=int, default=500, help="stop the episode after this many actions")
-    parser.add_argument("--seed", type=seed_type, help="maze seed; the same seed and size give the same maze")
+    parser.add_argument("--seed", type=seed_type, help="maze and agent seed; the same seed and size give the same maze and the same random choices")
     parser.add_argument("--fast", action="store_true", help="generate the maze instantly and do not limit the agent to one step per frame")
     args = parser.parse_args()
 
     connection = MazeConnection(args.exe, build_maze_args(args.width, args.height, args.seed, args.fast))
-    agent = create_agent(args.agent)
+    agent = create_agent(args.agent, args.seed)
 
     try:
         result = Supervisor(connection, agent, args.max_steps).run_episode()
