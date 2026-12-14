@@ -7,7 +7,9 @@
 #include <climits>
 #include <cstdlib>
 #include <cstring>
+#include <cstdint>
 #include <iostream>
+#include <random>
 #include <string>
 #include <time.h>
 #include <vector>
@@ -18,6 +20,26 @@
 using Grid = std::vector<std::vector<Cell>>;
 
 enum class Direction { Up, Down, Left, Right };
+
+// Random number generator for the maze. std::mt19937 is fully defined by the C++ standard, so a seed
+// produces the same numbers on every compiler and platform (rand() does not: Windows and Linux differ).
+using Rng = std::mt19937;
+
+// Returns a random integer in [0, n). It uses only the raw output of the generator, because
+// std::uniform_int_distribution is implementation-defined and could differ between platforms.
+// Rejection sampling avoids the small bias of a plain `rng() % n`.
+int random_index(Rng &rng, int n){
+    const uint32_t range = static_cast<uint32_t>(n);
+    // Largest multiple of `range` that fits in 32 bits: values at or above it are drawn again
+    const uint32_t limit = UINT32_MAX - (UINT32_MAX % range);
+
+    uint32_t value;
+    do{
+        value = static_cast<uint32_t>(rng());
+    } while(value >= limit);
+
+    return static_cast<int>(value % range);
+}
 
 // Default maze size (in cells) and allowed range for the command-line options
 const int DEFAULT_GRID_COLS = 20;
@@ -239,13 +261,14 @@ void open_border_wall(Grid &grid, const BorderOpening &opening){
 }
 
 // Picks two different border cells at random and opens their outer walls
-void pick_entrance_and_exit(Grid &grid, BorderOpening &entrance, BorderOpening &exit){
+void pick_entrance_and_exit(Grid &grid, BorderOpening &entrance, BorderOpening &exit, Rng &rng){
     std::vector<BorderOpening> openings = border_openings(grid);
+    const int count = static_cast<int>(openings.size());
 
-    entrance = openings[rand() % openings.size()];
+    entrance = openings[random_index(rng, count)];
 
     do{
-        exit = openings[rand() % openings.size()];
+        exit = openings[random_index(rng, count)];
     } while(exit.y == entrance.y && exit.x == entrance.x);
 
     open_border_wall(grid, entrance);
@@ -439,9 +462,9 @@ void add_visiting(Grid &grid, int cell_y, int cell_x){
 
 // One step of the randomized Prim's algorithm: picks a random frontier cell, connects it to the
 // cell it was reached from and adds its neighbours to the frontier. The normal mode runs one step
-// per frame (animated); --fast runs them all at once. Both make the same rand() calls in the same
+// per frame (animated); --fast runs them all at once. Both draw the same random numbers in the same
 // order, so a seed gives the same maze in both modes.
-void generation_step(Grid &grid, int &cell_y, int &cell_x){
+void generation_step(Grid &grid, int &cell_y, int &cell_x, Rng &rng){
     int rows = static_cast<int>(grid.size());
     int cols = static_cast<int>(grid[0].size());
 
@@ -454,7 +477,7 @@ void generation_step(Grid &grid, int &cell_y, int &cell_x){
         }
     }
 
-    int num = rand() % visiting_list.size();
+    int num = random_index(rng, static_cast<int>(visiting_list.size()));
 
     grid[visiting_list[num][0]][visiting_list[num][1]].visited = true;
     grid[visiting_list[num][0]][visiting_list[num][1]].visiting = false;
@@ -534,9 +557,9 @@ int main(int argc, char *argv[]){
     // Without --seed, use the current time and log it so the maze can be reproduced later
     unsigned int seed = options.has_seed ? options.seed : static_cast<unsigned int>(time(NULL));
     std::cerr << "Seed: " << seed << std::endl;
-    srand(seed);
-    int cell_x = rand() % GRID_COLS;
-    int cell_y = rand() % GRID_ROWS;
+    Rng rng(seed);
+    int cell_x = random_index(rng, GRID_COLS);
+    int cell_y = random_index(rng, GRID_ROWS);
 
     Grid grid(GRID_ROWS, std::vector<Cell>(GRID_COLS));
 
@@ -579,7 +602,7 @@ int main(int argc, char *argv[]){
     // --fast: build the whole maze now instead of one step per frame
     if(options.fast){
         while(!all_visited(grid)){
-            generation_step(grid, cell_y, cell_x);
+            generation_step(grid, cell_y, cell_x, rng);
         }
     }
 
@@ -596,11 +619,11 @@ int main(int argc, char *argv[]){
         bool generating = !all_visited(grid);
 
         if(generating){
-            generation_step(grid, cell_y, cell_x);
+            generation_step(grid, cell_y, cell_x, rng);
         }
 
         else if(!maze_finished){
-            pick_entrance_and_exit(grid, entrance, maze_exit);
+            pick_entrance_and_exit(grid, entrance, maze_exit, rng);
             maze_finished = true;
 
             player_y = entrance.y;
