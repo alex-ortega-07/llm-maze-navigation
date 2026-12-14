@@ -213,13 +213,13 @@ Moves are an `Action` enum (`UP`, `DOWN`, `LEFT`, `RIGHT`) whose values are the 
 **Why:** To compare agents fairly they must play exactly the same mazes, and any interesting maze must be reproducible later. Printing the seed even when it is not given means no maze is lost.
 
 **Details:**
-- Every random decision of the maze (Prim's starting cell, each frontier cell picked, entrance and exit) comes from `rand()` after `srand(seed)`, always in the same order, so the result does not depend on timing.
+- Every random decision of the maze (Prim's starting cell, each frontier cell picked, entrance and exit) comes from the random generator seeded with `seed`, always in the same order, so the result does not depend on timing. The generator was originally `rand()`; see decision 18.
 - The seed is validated on both sides (`parse_seed` in C++ and `seed_type` in Python), and negative numbers are rejected explicitly because `strtoul` would wrap them around.
 
 **Known limitations:**
-- `rand()` is implemented differently on Windows and Linux, so the same seed can give different mazes on each. Replacing it with `std::mt19937` would make mazes identical across platforms (but would change all current mazes).
+- ~~`rand()` is implemented differently on Windows and Linux, so the same seed can give different mazes on each.~~ Solved in decision 18.
 - Only the maze is fixed: `RandomAgent` is not seeded yet, so its results still vary between runs.
-- Adding or reordering a `rand()` call in the generation changes the maze of every seed, so results should be recorded together with the commit.
+- Adding or reordering a random draw in the generation changes the maze of every seed, so results should be recorded together with the commit.
 
 ## 16. Fast mode (`--fast`)
 **Date:** 2026-11-27 · **Commits:** `ffbc46c`, `cd0c747`, `7a4fad0`
@@ -250,3 +250,19 @@ Moves are an `Action` enum (`UP`, `DOWN`, `LEFT`, `RIGHT`) whose values are the 
 - If an episode fails (e.g. `maze.exe` cannot start), the error is written in the `error` column and the experiment continues.
 - Step statistics in the summary only count the episodes where the agent reached the exit, because failed ones only reflect the step limit.
 - **Results always go to the project's `results/` folder** (created if needed and ignored by git), wherever the script is run from. `--output` is only a file name inside it, and paths that would leave the folder are rejected.
+
+## 18. `std::mt19937` instead of `rand()`
+**Date:** 2026-12-14
+
+**Decision:** The maze uses a `std::mt19937` generator (`Rng` in `src/main.cpp`), created with the seed and passed by reference to the functions that need random numbers (`generation_step`, `pick_entrance_and_exit`). Random indices are drawn with `random_index(rng, n)`, which takes the raw 32-bit output of the generator and uses rejection sampling to return a value in `[0, n)`.
+
+**Why:**
+- **The same seed now gives the same maze on any platform.** The C++ standard does not define how `rand()` works, and the Windows and Linux implementations produce different sequences. `std::mt19937` (the Mersenne Twister) is defined exactly by the standard; the standard even fixes its 10000th output (4123659995), which was checked with the compiler used here.
+- **`std::uniform_int_distribution` is not used** because its algorithm is left to each standard library, so it could break the cross-platform guarantee. `random_index` only relies on the generator's raw output.
+- **Rejection sampling** removes the small bias of `rng() % n` (values that do not fill a whole block of `n` are drawn again).
+- **Passing the generator explicitly** instead of using a hidden global state makes it clear which functions consume random numbers, and in what order.
+
+**Consequences:**
+- **Every seed produces a different maze than before this change.** Results obtained with `rand()` (before this decision) cannot be compared seed by seed with new ones and should be run again. For example, the right-hand agent now needs 237 steps on the 20 × 10 maze with seed 123 (174 before).
+- A seed still gives the same maze with and without `--fast` and on every run, and the mazes are still perfect: on 100 mazes of 10 × 6 the wall followers always reached the exit within the bound of 2 × (cells − 1) = 118 steps.
+- Identical mazes on Linux follow from the standard, but they have not been tested on a Linux machine yet.
