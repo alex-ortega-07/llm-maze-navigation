@@ -99,7 +99,7 @@ RandomAgent(name='RandomAgent'): reached_exit=True steps=20
 | `-w`, `--width <n>` | Number of columns |
 | `--height <n>` | Number of rows (there is no `-h`, which shows the help) |
 | `--max-steps <n>` | Stop the episode after this many actions (default 500) |
-| `--seed <n>` | Maze seed (0–4294967295), passed to `maze.exe`. Use the same seed and size to compare agents on the same maze |
+| `--seed <n>` | Seed (0–4294967295) for the maze, passed to `maze.exe`, and for the agent's random choices (`random`). Use the same seed and size to compare agents on the same maze |
 | `--fast` | Passes `--fast` to `maze.exe`: no generation animation and no limit of one step per frame. Use it for experiments; leave it out to watch the agent move |
 
 ### Available agents
@@ -155,7 +155,7 @@ left-hand         100      100%        54.0     1   115       0
 
 CSV columns: `agent`, `seed`, `width`, `height`, `max_steps`, `reached_exit`, `steps`, `duration_s`, `error`. Rows are written as the experiment runs, so the results are kept if it is interrupted. If an episode fails (for example, `maze.exe` cannot start), the error is written in the `error` column and the experiment continues.
 
-The wall followers are deterministic, so the same command always gives the same results for them. `RandomAgent` is not seeded yet, so its results change between runs.
+**The same command always gives the same results.** The wall followers are deterministic, and `RandomAgent` uses the maze seed as its own seed, so it makes the same choices every time it plays the same maze. Only `duration_s` changes between runs.
 
 ### Writing a new agent
 Create a module in `src/agents/` with a subclass of `Agent` (from `src/agents/agent.py`) that implements `act`, and add it to the `AGENTS` dictionary in `src/agents/__init__.py` so it can be chosen with `--agent` (in `run.py`) and `--agents` (in `experiment.py`):

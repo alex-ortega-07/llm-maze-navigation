@@ -218,7 +218,7 @@ Moves are an `Action` enum (`UP`, `DOWN`, `LEFT`, `RIGHT`) whose values are the 
 
 **Known limitations:**
 - ~~`rand()` is implemented differently on Windows and Linux, so the same seed can give different mazes on each.~~ Solved in decision 18.
-- Only the maze is fixed: `RandomAgent` is not seeded yet, so its results still vary between runs.
+- ~~Only the maze is fixed: `RandomAgent` is not seeded yet, so its results still vary between runs.~~ Solved in decision 19.
 - Adding or reordering a random draw in the generation changes the maze of every seed, so results should be recorded together with the commit.
 
 ## 16. Fast mode (`--fast`)
@@ -266,3 +266,17 @@ Moves are an `Action` enum (`UP`, `DOWN`, `LEFT`, `RIGHT`) whose values are the 
 - **Every seed produces a different maze than before this change.** Results obtained with `rand()` (before this decision) cannot be compared seed by seed with new ones and should be run again. For example, the right-hand agent now needs 237 steps on the 20 × 10 maze with seed 123 (174 before).
 - A seed still gives the same maze with and without `--fast` and on every run, and the mazes are still perfect: on 100 mazes of 10 × 6 the wall followers always reached the exit within the bound of 2 × (cells − 1) = 118 steps.
 - Identical mazes on Linux follow from the standard, but they have not been tested on a Linux machine yet.
+
+## 19. Seeded `RandomAgent`: the maze seed is also the agent's seed
+**Date:** 2026-12-14
+
+**Decision:** `RandomAgent` accepts a `seed` and uses its own `random.Random(seed)` generator. `reset()` seeds it again, so every episode starts from the same point of the sequence. `create_agent(name, seed)` passes the seed to every agent (deterministic agents ignore it), and both `run.py` and `experiment.py` give the agent **the same seed as the maze**.
+
+**Why:**
+- **Experiments become fully reproducible.** Before, the wall followers always gave the same results but `RandomAgent` did not, so running the same experiment twice produced a different CSV. Now the whole CSV is identical except for `duration_s` (checked with 20 mazes × 3 agents, run twice).
+- **Its own generator** instead of the global `random` module, so nothing else in the program (another agent, a library) can shift its sequence.
+- **Reusing the maze seed** keeps the command line simple (one `--seed`, one `seed` column in the CSV) and still gives a different sequence for every maze.
+
+**Details:** Without a seed (`run.py` without `--seed`), `RandomAgent` behaves as before and chooses differently every time.
+
+**Alternatives considered:** A separate `--agent-seed` option, to run the random agent several times on the same maze with different choices. It can be added if that kind of experiment is needed.
