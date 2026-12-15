@@ -12,6 +12,7 @@ Results are always written inside the project's results/ folder (created if need
 
 import argparse
 import csv
+import statistics
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -25,7 +26,8 @@ from supervisor import MazeConnection, Supervisor
 DEFAULT_WIDTH = 20
 DEFAULT_HEIGHT = 10
 
-CSV_COLUMNS = ["agent", "seed", "width", "height", "max_steps", "reached_exit", "steps", "invalid_actions", "duration_s", "error"]
+CSV_COLUMNS = ["agent", "seed", "width", "height", "max_steps", "reached_exit", "steps", "invalid_actions",
+               "optimal_steps", "efficiency", "duration_s", "error"]
 
 # <project root>/results, wherever the script is run from (this file is in <project root>/src)
 RESULTS_DIR = Path(__file__).resolve().parent.parent / "results"
@@ -62,6 +64,8 @@ class EpisodeRow:
     reached_exit: bool
     steps: int | None
     invalid_actions: int | None
+    optimal_steps: int | None
+    efficiency: float | None
     duration_s: float
     error: str = ""
 
@@ -76,11 +80,12 @@ def run_one(agent_name: str, seed: int, args: argparse.Namespace) -> EpisodeRow:
         # The maze seed is also the agent's seed, so agents with random choices repeat exactly too
         result = Supervisor(connection, create_agent(agent_name, seed), args.max_steps).run_episode()
         return EpisodeRow(agent_name, seed, args.width, args.height, args.max_steps,
-                          result.reached_exit, result.steps, result.invalid_actions, time.perf_counter() - start)
+                          result.reached_exit, result.steps, result.invalid_actions,
+                          result.optimal_steps, result.efficiency, time.perf_counter() - start)
 
     except Exception as error:
         return EpisodeRow(agent_name, seed, args.width, args.height, args.max_steps,
-                          False, None, None, time.perf_counter() - start, f"{type(error).__name__}: {error}")
+                          False, None, None, None, None, time.perf_counter() - start, f"{type(error).__name__}: {error}")
 
     finally:
         if connection is not None:
@@ -89,7 +94,7 @@ def run_one(agent_name: str, seed: int, args: argparse.Namespace) -> EpisodeRow:
 
 def print_summary(rows: list[EpisodeRow], agent_names: list[str]) -> None:
     print()
-    print(f"{'agent':<12} {'episodes':>8} {'success':>9} {'mean steps':>11} {'min':>5} {'max':>5} {'invalid':>8} {'errors':>7}")
+    print(f"{'agent':<12} {'episodes':>8} {'success':>9} {'mean steps':>11} {'min':>5} {'max':>5} {'median eff.':>11} {'invalid':>8} {'errors':>7}")
 
     for name in agent_names:
         agent_rows = [r for r in rows if r.agent == name]
@@ -102,12 +107,17 @@ def print_summary(rows: list[EpisodeRow], agent_names: list[str]) -> None:
         low = str(min(solved)) if solved else "-"
         high = str(max(solved)) if solved else "-"
 
+        # Median of steps / optimal steps over solved episodes (1.0 = shortest path). The median is used
+        # instead of the mean because a few mazes with a very short path can give huge ratios (e.g. 114 / 2)
+        efficiencies = [r.efficiency for r in agent_rows if r.efficiency is not None]
+        efficiency = f"{statistics.median(efficiencies):.2f}" if efficiencies else "-"
+
         # Share of all actions (in every episode without errors) that were invalid
         played = [r for r in agent_rows if not r.error]
         total_steps = sum(r.steps for r in played)
         invalid = f"{100 * sum(r.invalid_actions for r in played) / total_steps:.1f}%" if total_steps else "-"
 
-        print(f"{name:<12} {len(agent_rows):>8} {success:>8.0f}% {mean:>11} {low:>5} {high:>5} {invalid:>8} {errors:>7}")
+        print(f"{name:<12} {len(agent_rows):>8} {success:>8.0f}% {mean:>11} {low:>5} {high:>5} {efficiency:>11} {invalid:>8} {errors:>7}")
 
 
 def main() -> None:
@@ -148,11 +158,13 @@ def main() -> None:
                 row = run_one(agent_name, seed, args)
                 rows.append(row)
 
-                writer.writerow({**row.__dict__, "duration_s": f"{row.duration_s:.3f}"})
+                writer.writerow({**row.__dict__,
+                                 "efficiency": f"{row.efficiency:.3f}" if row.efficiency is not None else "",
+                                 "duration_s": f"{row.duration_s:.3f}"})
                 file.flush()  # keep partial results if the experiment is interrupted
 
                 status = "error: " + row.error if row.error else ("exit" if row.reached_exit else "no exit")
-                print(f"[{len(rows)}/{total}] seed {seed} {agent_name}: {status}, {row.steps} steps, {row.invalid_actions} invalid, {row.duration_s:.2f}s")
+                print(f"[{len(rows)}/{total}] seed {seed} {agent_name}: {status}, {row.steps} steps (optimal {row.optimal_steps}), {row.invalid_actions} invalid, {row.duration_s:.2f}s")
 
     print_summary(rows, args.agents)
     print(f"\nResults saved to {output}")
