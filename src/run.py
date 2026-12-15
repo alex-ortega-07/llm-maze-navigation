@@ -30,7 +30,7 @@ def main() -> None:
 
     try:
         result = Supervisor(connection, agent, args.max_steps).run_episode()
-        print(f"{agent}: reached_exit={result.reached_exit} steps={result.steps}")
+        print(f"{agent}: reached_exit={result.reached_exit} steps={result.steps} invalid_actions={result.invalid_actions}")
     finally:
         connection.close()
 
