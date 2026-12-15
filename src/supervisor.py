@@ -86,6 +86,16 @@ class EpisodeResult:
     """Actions taken, including invalid ones."""
     invalid_actions: int = 0
     """Actions the environment rejected (blocked by a wall): they count as a step but do not move the player."""
+    optimal_steps: int | None = None
+    """Shortest path from the entrance to the exit, as computed by the environment."""
+
+    @property
+    def efficiency(self) -> float | None:
+        """steps / optimal_steps for a solved episode: 1.0 is a perfect run, 2.0 took twice the needed steps.
+        None if the agent did not reach the exit or the optimal length is unknown."""
+        if not self.reached_exit or not self.optimal_steps:
+            return None
+        return self.steps / self.optimal_steps
 
 
 class Supervisor:
@@ -102,6 +112,9 @@ class Supervisor:
         done = message["done"]
         invalid_actions = 0
 
+        # Kept for the metrics only: to_observation does not pass it to the agent, so it is not a hint
+        optimal_steps = message.get("optimal_steps")
+
         while not done and obs["step"] < self.max_steps:
             action = self.agent.act(obs)
             self.connection.send({"type": "action", "action": action.value})
@@ -116,4 +129,5 @@ class Supervisor:
             self.agent.update(obs, action, next_obs, done)
             obs = next_obs
 
-        return EpisodeResult(reached_exit=done, steps=obs["step"], invalid_actions=invalid_actions)
+        return EpisodeResult(reached_exit=done, steps=obs["step"], invalid_actions=invalid_actions,
+                             optimal_steps=optimal_steps)
