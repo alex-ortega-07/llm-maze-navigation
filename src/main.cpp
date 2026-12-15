@@ -9,6 +9,7 @@
 #include <cstring>
 #include <cstdint>
 #include <iostream>
+#include <queue>
 #include <random>
 #include <string>
 #include <time.h>
@@ -291,6 +292,49 @@ bool can_move(const Grid &grid, int y, int x, Direction dir){
     return false;
 }
 
+void move(int &y, int &x, Direction dir);  // defined below
+
+// Length of the shortest path (number of moves) between two cells, found with a breadth-first search
+// that follows the same rules as the player (can_move). Returns -1 if `to` cannot be reached.
+int shortest_path_length(const Grid &grid, int from_y, int from_x, int to_y, int to_x){
+    int rows = static_cast<int>(grid.size());
+    int cols = static_cast<int>(grid[0].size());
+
+    // distance[y][x] = moves needed to reach (y, x) from the start; -1 = not reached yet
+    std::vector<std::vector<int>> distance(rows, std::vector<int>(cols, -1));
+    std::queue<std::pair<int, int>> pending;
+
+    distance[from_y][from_x] = 0;
+    pending.push({from_y, from_x});
+
+    const Direction all_directions[] = {Direction::Up, Direction::Down, Direction::Left, Direction::Right};
+
+    while(!pending.empty()){
+        auto [y, x] = pending.front();
+        pending.pop();
+
+        if(y == to_y && x == to_x){
+            return distance[y][x];
+        }
+
+        for(Direction dir : all_directions){
+            if(!can_move(grid, y, x, dir)){
+                continue;
+            }
+
+            int next_y = y, next_x = x;
+            move(next_y, next_x, dir);
+
+            if(distance[next_y][next_x] == -1){
+                distance[next_y][next_x] = distance[y][x] + 1;
+                pending.push({next_y, next_x});
+            }
+        }
+    }
+
+    return -1;
+}
+
 // Maps W/A/S/D (by physical key position) to a direction. Returns false for any other key.
 bool direction_from_key(SDL_Scancode key, Direction &dir){
     switch(key){
@@ -378,7 +422,8 @@ bool parse_action_message(const std::string &line, Direction &dir){
 }
 
 // Writes one observation message to stdout. std::endl flushes it so the supervisor receives it immediately.
-void send_observation(const Grid &grid, int y, int x, int step, bool done, bool last_action_valid){
+// `optimal_steps` is the shortest path from the entrance to the exit; it is the same in every message.
+void send_observation(const Grid &grid, int y, int x, int step, bool done, bool last_action_valid, int optimal_steps){
     std::string valid_actions;
     const Direction all_directions[] = {Direction::Up, Direction::Down, Direction::Left, Direction::Right};
 
@@ -395,6 +440,7 @@ void send_observation(const Grid &grid, int y, int x, int step, bool done, bool 
               << ", \"step\": " << step
               << ", \"done\": " << (done ? "true" : "false")
               << ", \"last_action_valid\": " << (last_action_valid ? "true" : "false")
+              << ", \"optimal_steps\": " << optimal_steps
               << "}" << std::endl;
 }
 
@@ -591,6 +637,7 @@ int main(int argc, char *argv[]){
 
     // Agent mode state
     int step = 0;
+    int optimal_steps = -1;  // shortest path from the entrance to the exit, computed once the maze is finished
     StdinReader stdin_reader;
 
     if(options.agent_mode){
@@ -629,8 +676,10 @@ int main(int argc, char *argv[]){
             player_y = entrance.y;
             player_x = entrance.x;
 
+            optimal_steps = shortest_path_length(grid, entrance.y, entrance.x, maze_exit.y, maze_exit.x);
+
             if(options.agent_mode){
-                send_observation(grid, player_y, player_x, step, false, true);
+                send_observation(grid, player_y, player_x, step, false, true, optimal_steps);
             }
         }
 
@@ -654,7 +703,7 @@ int main(int argc, char *argv[]){
                     std::cerr << "You reached the exit!" << std::endl;
                 }
 
-                send_observation(grid, player_y, player_x, step, reached_exit, valid);
+                send_observation(grid, player_y, player_x, step, reached_exit, valid, optimal_steps);
             }
         }
 
