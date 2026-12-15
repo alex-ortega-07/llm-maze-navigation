@@ -89,7 +89,7 @@ python src/run.py --width 10 --height 5
 This launches `maze.exe` in agent mode and lets the agent play one episode. At the end it prints whether the agent reached the exit and how many steps it took, for example:
 
 ```
-RandomAgent(name='RandomAgent'): reached_exit=True steps=20 invalid_actions=0
+RandomAgent(name='RandomAgent'): reached_exit=True steps=20 invalid_actions=0 optimal_steps=8 efficiency=2.50
 ```
 
 | Option | Description |
@@ -134,13 +134,13 @@ python src/experiment.py --episodes 100 --width 10 --height 6 --max-steps 1000
 While it runs it prints one line per episode, and at the end a summary per agent:
 
 ```
-agent        episodes   success  mean steps   min   max  invalid  errors
-random            100       80%       388.3     1   979     0.0%       0
-right-hand        100      100%        54.5     1   116     0.0%       0
-left-hand         100      100%        52.8     1   117     0.0%       0
+agent        episodes   success  mean steps   min   max median eff.  invalid  errors
+random            100       80%       388.3     1   979       35.40     0.0%       0
+right-hand        100      100%        54.5     1   116        3.53     0.0%       0
+left-hand         100      100%        52.8     1   117        3.40     0.0%       0
 ```
 
-`mean steps`, `min` and `max` only count the episodes where the agent reached the exit. `invalid` is the share of all actions that were blocked by a wall: they count as a step but the player does not move. The current agents only choose valid moves, so it is 0%; it matters for agents that can make mistakes, such as an LLM.
+`mean steps`, `min` and `max` only count the episodes where the agent reached the exit. `median eff.` is the median of the efficiency (steps / shortest path) over those episodes: 1.0 means the shortest path, 2.0 twice the steps that were needed. `maze.exe` computes the shortest path with a breadth-first search; the agent does not receive it. The median is used instead of the mean because mazes where the exit is very close to the entrance can give huge values (e.g. 114 steps for a 2-step path is 57) that would pull the mean up: in the example above, the means are 50.51, 8.03 and 8.73. `invalid` is the share of all actions that were blocked by a wall: they count as a step but the player does not move. The current agents only choose valid moves, so it is 0%; it matters for agents that can make mistakes, such as an LLM.
 
 | Option | Description |
 | --- | --- |
@@ -153,7 +153,7 @@ left-hand         100      100%        52.8     1   117     0.0%       0
 | `--watch` | Show the animation instead of running with `--fast` (much slower) |
 | `--exe <path>` | Path to the maze executable (default `maze.exe`) |
 
-CSV columns: `agent`, `seed`, `width`, `height`, `max_steps`, `reached_exit`, `steps`, `invalid_actions`, `duration_s`, `error`. Rows are written as the experiment runs, so the results are kept if it is interrupted. If an episode fails (for example, `maze.exe` cannot start), the error is written in the `error` column and the experiment continues.
+CSV columns: `agent`, `seed`, `width`, `height`, `max_steps`, `reached_exit`, `steps`, `invalid_actions`, `optimal_steps`, `efficiency` (empty if the agent did not reach the exit), `duration_s`, `error`. Rows are written as the experiment runs, so the results are kept if it is interrupted. If an episode fails (for example, `maze.exe` cannot start), the error is written in the `error` column and the experiment continues.
 
 **The same command always gives the same results.** The wall followers are deterministic, and `RandomAgent` uses the maze seed as its own seed, so it makes the same choices every time it plays the same maze. Only `duration_s` changes between runs.
 
