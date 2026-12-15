@@ -66,6 +66,7 @@ def to_observation(message: dict) -> Observation:
         "position": tuple(message["position"]),
         "valid_actions": [Action(a) for a in message["valid_actions"]],
         "step": message["step"],
+        "last_action_valid": message["last_action_valid"],
     }
 
     # Only added if previously defined
@@ -82,6 +83,9 @@ def to_observation(message: dict) -> Observation:
 class EpisodeResult:
     reached_exit: bool
     steps: int
+    """Actions taken, including invalid ones."""
+    invalid_actions: int = 0
+    """Actions the environment rejected (blocked by a wall): they count as a step but do not move the player."""
 
 
 class Supervisor:
@@ -96,6 +100,7 @@ class Supervisor:
         message = self.connection.receive()
         obs = to_observation(message)
         done = message["done"]
+        invalid_actions = 0
 
         while not done and obs["step"] < self.max_steps:
             action = self.agent.act(obs)
@@ -105,7 +110,10 @@ class Supervisor:
             next_obs = to_observation(message)
             done = message["done"]
 
+            if not next_obs["last_action_valid"]:
+                invalid_actions += 1
+
             self.agent.update(obs, action, next_obs, done)
             obs = next_obs
 
-        return EpisodeResult(reached_exit=done, steps=obs["step"])
+        return EpisodeResult(reached_exit=done, steps=obs["step"], invalid_actions=invalid_actions)

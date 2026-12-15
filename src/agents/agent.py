@@ -37,7 +37,10 @@ class Observation(TypedDict):
     """Moves that are not blocked by a wall."""
 
     step: int
-    """Number of actions taken so far in this episode."""
+    """Number of actions taken so far in this episode, including invalid ones."""
+
+    last_action_valid: bool
+    """False if the previous action was blocked by a wall (the player did not move); True otherwise and at the start."""
 
     exit: NotRequired[tuple[int, int]]
     """Exit cell, only if the supervisor chooses to reveal it."""
