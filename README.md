@@ -185,11 +185,12 @@ class MyAgent(Agent):
 │       ├── agent.py        # Abstract Agent, Action and Observation
 │       ├── random_agent.py # RandomAgent
 │       └── wall_follower_agent.py # WallFollowerAgent (right-hand / left-hand rule)
+├── assets/                 # Images and GIFs used in this README
 ├── DECISIONS.md            # Design decisions and the reasons behind them
 └── Makefile
 ```
 
 ## Demo
-*Maze generation only (recorded before the player and agent mode were added).*
+The `right-hand` agent solving a maze:
 
-https://user-images.githubusercontent.com/85643095/198393196-648f2b0f-da55-4ce7-8859-6fb488ab3045.mp4
+![Right-hand agent solving a maze](assets/right-hand-agent.gif)
