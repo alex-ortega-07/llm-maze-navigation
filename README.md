@@ -19,6 +19,7 @@ The supervisor launches `maze.exe --agent` as a subprocess, and both sides excha
 - [SDL2](https://www.libsdl.org/) and SDL2_ttf
 - `make`
 - Python 3.11 or newer, to run agents (no external packages needed)
+- [pytest](https://docs.pytest.org/), only to run the tests: `pip install -r requirements-dev.txt`
 
 ### Windows (MSYS2)
 Open the **MSYS2 UCRT64** terminal and install:
@@ -170,6 +171,21 @@ class MyAgent(Agent):
 
 `reset()` (called at the start of each episode) and `update()` (called after each action) can be overridden to keep a memory between steps.
 
+## Running the tests
+From the project root:
+```bash
+python -m pytest
+```
+
+| File | What it tests | Needs `maze.exe` |
+|---|---|---|
+| `tests/test_agents.py` | `RandomAgent`, `WallFollowerAgent` and `create_agent` | No |
+| `tests/test_supervisor.py` | The episode loop: step limit, invalid actions, efficiency, what the agent receives | No |
+| `tests/test_cli.py` | Seed and argument checks shared by `run.py` and `experiment.py` | No |
+| `tests/test_maze_exe.py` | The real protocol: walls, bad messages, seeds, `--fast`, `optimal_steps` | Yes |
+
+The first three use `FakeMaze` (`tests/helpers.py`), a small maze written in Python that speaks the same protocol as `maze.exe`, so they run in a fraction of a second. `test_maze_exe.py` starts `maze.exe` (a window opens briefly) and is skipped if it has not been built. Run a single file with `python -m pytest tests/test_supervisor.py`.
+
 ## Project structure
 ```
 ├── src/
@@ -185,9 +201,14 @@ class MyAgent(Agent):
 │       ├── agent.py        # Abstract Agent, Action and Observation
 │       ├── random_agent.py # RandomAgent
 │       └── wall_follower_agent.py # WallFollowerAgent (right-hand / left-hand rule)
+├── tests/
+│   ├── helpers.py          # FakeMaze and test agents shared by the tests
+│   └── test_*.py           # Tests, run with `python -m pytest`
 ├── assets/                 # Images and GIFs used in this README
 ├── DECISIONS.md            # Design decisions and the reasons behind them
-└── Makefile
+├── Makefile
+├── pytest.ini              # pytest settings (code in src/, tests in tests/)
+└── requirements-dev.txt    # Packages needed only for development (pytest)
 ```
 
 ## Demo

@@ -320,3 +320,22 @@ Moves are an `Action` enum (`UP`, `DOWN`, `LEFT`, `RIGHT`) whose values are the 
 - Checked independently: in a maze without cycles there is only one simple path between two cells, so removing the back-and-forth from a wall follower's trajectory gives the shortest path. Its length matched `optimal_steps` in all 64 episodes tested (8 × 5, 20 × 10 and 50 × 50 mazes, both hands), and `optimal_steps` was the same in every message.
 
 **Median instead of mean in the summary:** the mean of the efficiencies is very sensitive to short paths. When the exit is next to the entrance, a wall follower that goes the wrong way first can get values like 114 / 2 = 57, which pull the mean up a lot. With 100 mazes of 10 × 6, the means were 50.51 (random), 8.03 (right-hand) and 8.73 (left-hand), while the medians were 35.40, 3.53 and 3.40, which describe a typical episode much better. The CSV keeps every episode's efficiency, so other summaries (the mean, or the total steps divided by the total optimal steps) can still be computed.
+
+## 22. Automated tests with pytest
+**Date:** 2026-12-18
+
+**Decision:**
+- **Tests in `tests/`, run with `python -m pytest`** from the project root. `pytest.ini` adds `src/` to the import path, so the tests import the code the same way it imports itself (`from agents.agent import ...`) without changing it. pytest is listed in `requirements-dev.txt`, since only development needs it.
+- **`FakeMaze`** (`tests/helpers.py`): a small maze written by hand in Python that implements the supervisor's `Connection` interface and answers like `maze.exe` (invalid actions count as a step and do not move the player, `done` at the exit). The agent and supervisor tests use it.
+- **`test_maze_exe.py` tests the real environment**: the protocol (walls, unknown and malformed messages, closing stdin), seeds, `--fast` giving the same maze, `optimal_steps` and the wall followers always reaching the exit. They use small mazes and `--fast`, and are skipped if `maze.exe` has not been built.
+
+**Why:**
+- **Everything so far had been checked with one-off scripts** that were not kept. The LLM agent will change the supervisor and the agents, and the tests show in a few seconds whether something that worked before has broken.
+- **A fake maze** makes the supervisor tests fast, independent of the C++ build, and exact: the maze is known, so the expected steps, invalid actions and efficiency can be written down. This is why the supervisor takes a `Connection` instead of starting `maze.exe` itself.
+- **The real `maze.exe` still needs its own tests**, because the fake maze only proves that the supervisor works with something that follows the protocol, not that `maze.exe` does.
+- **Skipped instead of failing without `maze.exe`**, so the Python tests can be run without building the C++ part.
+
+**Details:**
+- The `optimal_steps` test repeats the check from decision 21 on a few mazes: removing the back-and-forth from a wall follower's trajectory must give exactly `optimal_steps`.
+- The drawing (SDL) and `experiment.py` are not tested. Running the tests on GitHub Actions is left for later, because `maze.exe` needs SDL2 and a display.
+- 74 tests, about 6 seconds in total; almost all of the time is spent starting `maze.exe`.
